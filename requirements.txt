@@ -2,6 +2,6 @@ flask
 python-dotenv
 requests
 openai>=1.0.0
-mattermostdriver
+mattermostautodriver
 gunicorn
 tokenizers

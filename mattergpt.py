@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# MatterGPT (mattergpt.py) version 1.1.1
+# MatterGPT (mattergpt.py) version 1.2.0
 # Entirely written by ChatGPT (ChatGPT-4o based)
 # @2023-2025 AtamaokaC
 # Python Party of Osaka University Medical School, Japan
@@ -16,7 +16,14 @@ import io
 import requests
 from dotenv import load_dotenv
 from flask import Flask, request, jsonify, g
-from mattermostdriver import Driver
+try:
+    # mattermostautodriver >= 10.x (11.x has only TypedDriver)
+    from mattermostautodriver import TypedDriver as MMDriver
+    MM_TYPED_DRIVER = True
+except ImportError:
+    # mattermostautodriver <= 2.x has only the untyped Driver
+    from mattermostautodriver import Driver as MMDriver
+    MM_TYPED_DRIVER = False
 import openai
 from openai import OpenAI, OpenAIError, BadRequestError
 from openai import OpenAIError, APIError, RateLimitError, APITimeoutError, InternalServerError, AuthenticationError
@@ -143,7 +150,7 @@ def get_thread_history(post_id, max_posts, max_tokens, args):
 # Mattermost + Flask setup
 # ========================
 def init_mattermost_driver(args):
-    driver = Driver({
+    driver = MMDriver({
         "url": args.mm_url,
         "port": args.mm_port,
         "scheme": args.mm_scheme,
@@ -209,11 +216,15 @@ def create_app(args, mm_driver, mm_bot_id):
                     raise e
 
         reply = response.choices[0].message.content
-        mm_driver.posts.create_post({
+        post = {
             'channel_id': channel_id,
             'message': reply,
             'root_id': root_id,
-        })
+        }
+        if MM_TYPED_DRIVER:
+            mm_driver.posts.create_post(**post)
+        else:
+            mm_driver.posts.create_post(post)
         return jsonify({}), 200
 
     return app
