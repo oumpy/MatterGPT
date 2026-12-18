@@ -51,7 +51,7 @@ You can use command-line options / environment variables, to change the followin
 | --gpt-model            | MATTERGPT_GPT_MODEL          | gpt-4o-mini             | OpenAI ChatGPT model                                                                                                 |
 | --system-message       | MATTERGPT_SYSTEM_MESSAGE     | (Default system message)| The system message to include at the beginning of the conversation                                                   |
 | --additional-message   | MATTERGPT_ADDITIONAL_MESSAGE |                         | An additional message to include at the beginning of the conversation                                                 |
-| --logfile              | MATTERGPT_LOGFILE            | (stdout)                | Path to log file                                                                                                     |
+| --logfile              | MATTERGPT_LOGFILE            | (stdout)                | Path to log file (created with, and tightened to, mode 0600)                                                         |
 | --loglevel             | MATTERGPT_LOGLEVEL           | INFO                    | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)                                                                |
 | --max-tokens           | MATTERGPT_MAX_TOKENS         | 1000                    | Maximum tokens for the generated text                                                                                |
 | --temperature          | MATTERGPT_TEMPERATURE        | 0.5                     | Temperature for the generated text (higher values make the output more diverse, lower values make it more conservative) |

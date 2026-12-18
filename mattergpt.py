@@ -104,9 +104,19 @@ def parse_args():
 # ================
 # Logging utilities
 # ================
+def open_logfile(path):
+    # The log can contain tokens and message contents (especially at DEBUG),
+    # so keep it readable by the owner only, regardless of the umask.
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.fchmod(fd, 0o600)  # also tighten a pre-existing file
+    except OSError:
+        pass  # not the owner; leave the existing mode as it is
+    return os.fdopen(fd, 'a', encoding='utf-8', buffering=1)
+
 def configure_logging(args):
     loglevel = getattr(logging, args.loglevel.upper(), logging.INFO)
-    stream = open(args.logfile, 'a', encoding='utf-8', buffering=1) if args.logfile else io.TextIOWrapper(
+    stream = open_logfile(args.logfile) if args.logfile else io.TextIOWrapper(
         sys.stdout.buffer, encoding='utf-8', write_through=args.flush_logs)
     logging.basicConfig(
         level=loglevel,
