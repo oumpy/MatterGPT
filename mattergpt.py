@@ -137,7 +137,10 @@ def configure_logging(args):
 # Token count
 # ===========
 def tokenize(text):
-    return re.findall(r'\w+|\S', text)
+    # A rough estimate: each ASCII word counts as one token and every other
+    # character as one. Text written without spaces between words (Japanese,
+    # Chinese, ...) would otherwise count as one token per sentence.
+    return re.findall(r'\w+|\S', text, re.ASCII)
 
 def estimate_token_count(text):
     return len(tokenize(text))
