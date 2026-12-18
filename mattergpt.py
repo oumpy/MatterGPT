@@ -186,6 +186,26 @@ def rejected_optional_param(error):
         param = match.group(1)
     return param if param in OPTIONAL_PARAMS else None
 
+# ===============
+# Error reporting
+# ===============
+def error_notice(error):
+    """Message for the thread when no reply could be produced.
+
+    It names the kind of error only: the error text can hold details that do
+    not belong in a channel, and the log has it anyway.
+    """
+    details = [type(error).__name__]
+    if isinstance(error, OpenAIError):
+        source = 'the request to OpenAI failed'
+        if getattr(error, 'status_code', None):
+            details.append(f'HTTP {error.status_code}')
+        if getattr(error, 'code', None):
+            details.append(str(error.code))
+    else:
+        source = 'an internal error occurred'
+    return f"(MatterGPT: no reply, because {source}: {', '.join(details)}. See the bot log for details.)"
+
 # ========================
 # Thread history retrieval
 # ========================
@@ -225,24 +245,19 @@ def create_app(args, mm_driver, mm_bot_id):
     app = Flask(__name__)
     app.config['ARGS'] = args
 
-    @app.route('/webhook', methods=['POST'])
-    def webhook():
-        """Handle incoming webhook events from Mattermost."""
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({'text': 'Invalid request'}), 400
-        logging.debug(f"Webhook received: {data}")
+    def post_message(channel_id, root_id, message):
+        post = {
+            'channel_id': channel_id,
+            'message': message,
+            'root_id': root_id,
+        }
+        if MM_TYPED_DRIVER:
+            mm_driver.posts.create_post(**post)
+        else:
+            mm_driver.posts.create_post(post)
 
-        token = str(data.get("token") or "")
-        if not hmac.compare_digest(token.encode(), args.outgoing_webhook_token.encode()):
-            return jsonify({'text': 'Invalid token'}), 403
-        if data.get("user_id") == mm_bot_id:
-            return jsonify({}), 200
-
-        post_id = data["post_id"]
-        channel_id = data["channel_id"]
-        root_id = mm_driver.posts.get_post(post_id).get("root_id") or post_id
-
+    def generate_reply(root_id):
+        """Ask OpenAI for a reply to the thread and return its text."""
         additional_tokens = estimate_token_count(args.additional_message)
         thread = get_thread_history(root_id, args.max_thread_posts,
                                     args.max_thread_tokens - args.max_tokens - additional_tokens, args)
@@ -280,16 +295,36 @@ def create_app(args, mm_driver, mm_bot_id):
                 else:
                     raise e
 
-        reply = response.choices[0].message.content
-        post = {
-            'channel_id': channel_id,
-            'message': reply,
-            'root_id': root_id,
-        }
-        if MM_TYPED_DRIVER:
-            mm_driver.posts.create_post(**post)
-        else:
-            mm_driver.posts.create_post(post)
+        return response.choices[0].message.content
+
+    @app.route('/webhook', methods=['POST'])
+    def webhook():
+        """Handle incoming webhook events from Mattermost."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'text': 'Invalid request'}), 400
+        logging.debug(f"Webhook received: {data}")
+
+        token = str(data.get("token") or "")
+        if not hmac.compare_digest(token.encode(), args.outgoing_webhook_token.encode()):
+            return jsonify({'text': 'Invalid token'}), 403
+        if data.get("user_id") == mm_bot_id:
+            return jsonify({}), 200
+
+        post_id = data["post_id"]
+        channel_id = data["channel_id"]
+        root_id = post_id
+        try:
+            root_id = mm_driver.posts.get_post(post_id).get("root_id") or post_id
+            post_message(channel_id, root_id, generate_reply(root_id))
+        except Exception as e:
+            # Tell the thread that no reply is coming. The error itself is
+            # logged by Flask when it is raised again below.
+            try:
+                post_message(channel_id, root_id, error_notice(e))
+            except Exception:
+                logging.warning("Could not post the error notice to Mattermost.")
+            raise
         return jsonify({}), 200
 
     return app
