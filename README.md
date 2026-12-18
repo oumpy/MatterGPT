@@ -1,4 +1,4 @@
-# MatterGPT (version 1.2.4)
+# MatterGPT (version 1.2.5)
 
 MatterGPT is a ChatGPT-based chatbot that works with Mattermost, engaging users in natural conversations, answering questions, and providing information.
 The code (and also this README) for this project was originally developed entirely by ChatGPT, and its development continues with AI, including Claude.

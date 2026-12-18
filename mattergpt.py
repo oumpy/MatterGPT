@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-# MatterGPT (mattergpt.py) version 1.2.4
+# MatterGPT (mattergpt.py) version 1.2.5
 # Originally written entirely by ChatGPT (ChatGPT-4o based)
 # Development continues with AI, including Claude
 # @2023-2026 AtamaokaC
