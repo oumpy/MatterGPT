@@ -10,6 +10,7 @@ import re
 import os
 import hmac
 import sys
+import time
 import subprocess
 import argparse
 import logging
@@ -106,7 +107,7 @@ def parse_args():
     parser.add_argument('--workers', type=int, default=int(os.environ.get('MATTERGPT_WORKERS', 1)),
                         help='Number of Gunicorn worker processes')
     parser.add_argument('--timeout', type=int, default=int(os.environ.get('MATTERGPT_TIMEOUT', 30)),
-                        help='Gunicorn timeout in seconds')
+                        help='Time limit for handling a request, in seconds (the Gunicorn worker timeout)')
 
     args = parser.parse_args()
     if not args.outgoing_webhook_token:
@@ -186,6 +187,20 @@ def rejected_optional_param(error):
         param = match.group(1)
     return param if param in OPTIONAL_PARAMS else None
 
+# ========
+# Timeouts
+# ========
+MM_TIMEOUT = 30  # seconds, for one request to the Mattermost API
+
+def openai_time_budget(args):
+    """Seconds a webhook request may spend before OpenAI has answered.
+
+    It is the request time limit less a reserve for posting the reply, so
+    that a slow request ends in a notice in the thread rather than in the
+    worker being killed. A short limit keeps at least half of it.
+    """
+    return max(args.timeout - MM_TIMEOUT - 10, args.timeout / 2)
+
 # ==========
 # Reply text
 # ==========
@@ -233,7 +248,7 @@ def error_notice(error):
 def get_thread_history(post_id, max_posts, max_tokens, args):
     url = f"{args.mm_scheme}://{args.mm_url}:{args.mm_port}/api/v4/posts/{post_id}/thread"
     headers = {'Authorization': f'Bearer {args.bot_token}'}
-    resp = requests.get(url, headers=headers)
+    resp = requests.get(url, headers=headers, timeout=MM_TIMEOUT)
     resp.raise_for_status()
 
     posts = sorted(resp.json()["posts"].values(), key=lambda p: p["create_at"])
@@ -277,8 +292,11 @@ def create_app(args, mm_driver, mm_bot_id):
         else:
             mm_driver.posts.create_post(post)
 
-    def generate_reply(root_id):
-        """Ask OpenAI for a reply to the thread and return its text."""
+    def generate_reply(root_id, deadline):
+        """Ask OpenAI for a reply to the thread and return its text.
+
+        deadline is the time.monotonic() value by which OpenAI must have answered.
+        """
         additional_tokens = estimate_token_count(args.additional_message)
         thread = get_thread_history(root_id, args.max_thread_posts,
                                     args.max_thread_tokens - args.max_tokens - additional_tokens, args)
@@ -290,14 +308,20 @@ def create_app(args, mm_driver, mm_bot_id):
         if messages and args.additional_message:
             messages[-1]["content"] += "\n" + args.additional_message
 
-        # Send the request to OpenAI, retrying on context_length_exceeded
-        # and on optional parameters the model does not accept
-        retry = True
-        while retry:
+        # Send the request to OpenAI, retrying on context_length_exceeded,
+        # on optional parameters the model does not accept, and once on a
+        # connection or server error. The retries are done here rather than
+        # by the client, whose own retries could run past the deadline.
+        client = OpenAI(api_key=args.openai_api_key, max_retries=0)
+        transient_retries = 1
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("No time left for the OpenAI request.")
             try:
-                client = OpenAI(api_key=args.openai_api_key)
-                response = client.chat.completions.create(**build_completion_params(args, messages))
-                retry = False  # success
+                response = client.chat.completions.create(**build_completion_params(args, messages),
+                                                          timeout=remaining)
+                break
             except openai.BadRequestError as e:
                 rejected = rejected_optional_param(e)
                 if rejected and rejected not in unsupported_params:
@@ -315,6 +339,14 @@ def create_app(args, mm_driver, mm_bot_id):
                         raise e
                 else:
                     raise e
+            except openai.APITimeoutError:
+                raise
+            except (openai.APIConnectionError, openai.InternalServerError) as e:
+                if not transient_retries:
+                    raise
+                transient_retries -= 1
+                logging.warning(f"OpenAI request failed ({type(e).__name__}). Retrying once.")
+                time.sleep(1)
 
         choice = response.choices[0]
         return reply_text(choice.message.content, choice.finish_reason, args)
@@ -336,9 +368,10 @@ def create_app(args, mm_driver, mm_bot_id):
         post_id = data["post_id"]
         channel_id = data["channel_id"]
         root_id = post_id
+        deadline = time.monotonic() + openai_time_budget(args)
         try:
             root_id = mm_driver.posts.get_post(post_id).get("root_id") or post_id
-            post_message(channel_id, root_id, generate_reply(root_id))
+            post_message(channel_id, root_id, generate_reply(root_id, deadline))
         except Exception as e:
             # Tell the thread that no reply is coming. The error itself is
             # logged by Flask when it is raised again below.

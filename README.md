@@ -65,7 +65,7 @@ You can use command-line options / environment variables, to change the followin
 | --flush-logs           | MATTERGPT_FLUSH_LOGS         | false                   | Enable immediate flushing of logs                                                                                    |
 | --gunicorn-path        | MATTERGPT_GUNICORN_PATH      | (Not provided)          | Path to Gunicorn executable (if not provided, Flask built-in server will be used)                                    |
 | --workers              | MATTERGPT_WORKERS            | 1                       | Number of Gunicorn worker processes (only applicable if using Gunicorn)                                               |
-| --timeout              | MATTERGPT_TIMEOUT            | 30                      | Gunicorn timeout value in seconds (only applicable if using Gunicorn)                                                 |
+| --timeout              | MATTERGPT_TIMEOUT            | 30                      | Time limit for handling a request, in seconds: the Gunicorn worker timeout, which also bounds the wait for OpenAI     |
 
 ## systemd Unit File Template
 
