@@ -255,7 +255,10 @@ def create_app(args, mm_driver, mm_bot_id):
                 if rejected and rejected not in unsupported_params:
                     logging.warning(f"Model {args.gpt_model} does not accept '{rejected}'. Retrying without it.")
                     unsupported_params.add(rejected)
-                elif "context_length_exceeded" in str(e).lower():
+                # The error code is what identifies this case: newer openai
+                # packages no longer include it in the message text.
+                elif (getattr(e, 'code', None) == 'context_length_exceeded'
+                      or "context_length_exceeded" in str(e).lower()):
                     logging.info("Context length exceeded. Trimming oldest message and retrying...")
                     if len(messages) > 2:
                         messages.pop(1)  # Remove oldest user/assistant message (after system message)
