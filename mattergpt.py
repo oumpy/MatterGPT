@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 
 # MatterGPT (mattergpt.py) version 1.2.4
-# Entirely written by ChatGPT (ChatGPT-4o based)
-# @2023-2025 AtamaokaC
+# Originally written entirely by ChatGPT (ChatGPT-4o based)
+# Development continues with AI, including Claude
+# @2023-2026 AtamaokaC
 # Python Party of Osaka University Medical School, Japan
 # License: GNU General Public License v3
 
