@@ -45,7 +45,7 @@ You can use command-line options / environment variables, to change the followin
 | --mm-scheme            | MATTERGPT_MM_SCHEME          | https                  | Mattermost server scheme (http or https)                                                                             |
 | --webhook-host         | MATTERGPT_WEBHOOK_HOST       | 0.0.0.0                 | Webhook listening host                                                                                               |
 | --webhook-port         | MATTERGPT_WEBHOOK_PORT       | 5000                    | Webhook listening port                                                                                               |
-| --outgoing-webhook-token | MATTERGPT_OUTGOING_WEBHOOK_TOKEN | (blank)           | Mattermost outgoing-webhook Token                                                                                                  |
+| --outgoing-webhook-token | MATTERGPT_OUTGOING_WEBHOOK_TOKEN | (required)        | Mattermost outgoing-webhook Token (the bot does not start without it)                                                |
 | --mm-bot-token         | MATTERGPT_MM_BOT_TOKEN       | (blank)                 | Mattermost Bot-Token                                                                                                  |
 | --openai-api-key       | MATTERGPT_OPENAI_API_KEY     | (blank)                 | OpenAI API Key                                                                             |
 | --gpt-model            | MATTERGPT_GPT_MODEL          | gpt-6-luna              | OpenAI ChatGPT model                                                                                                 |

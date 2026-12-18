@@ -8,6 +8,7 @@
 
 import re
 import os
+import hmac
 import sys
 import subprocess
 import argparse
@@ -107,7 +108,12 @@ def parse_args():
     parser.add_argument('--timeout', type=int, default=int(os.environ.get('MATTERGPT_TIMEOUT', 30)),
                         help='Gunicorn timeout in seconds')
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.outgoing_webhook_token:
+        # Without a token to compare with, every request would be accepted.
+        parser.error('the outgoing webhook token is required '
+                     '(--outgoing-webhook-token or MATTERGPT_OUTGOING_WEBHOOK_TOKEN)')
+    return args
 
 # ================
 # Logging utilities
@@ -222,10 +228,13 @@ def create_app(args, mm_driver, mm_bot_id):
     @app.route('/webhook', methods=['POST'])
     def webhook():
         """Handle incoming webhook events from Mattermost."""
-        logging.debug(f"Webhook received: {request.json}")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'text': 'Invalid request'}), 400
+        logging.debug(f"Webhook received: {data}")
 
-        data = request.json
-        if data.get("token") != args.outgoing_webhook_token:
+        token = str(data.get("token") or "")
+        if not hmac.compare_digest(token.encode(), args.outgoing_webhook_token.encode()):
             return jsonify({'text': 'Invalid token'}), 403
         if data.get("user_id") == mm_bot_id:
             return jsonify({}), 200
