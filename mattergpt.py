@@ -55,7 +55,7 @@ def parse_args():
                         help='OpenAI API key')
 
     # ChatGPT and prompt configuration
-    parser.add_argument('--gpt-model', default=os.environ.get('MATTERGPT_GPT_MODEL', 'gpt-4o-mini'),
+    parser.add_argument('--gpt-model', default=os.environ.get('MATTERGPT_GPT_MODEL', 'gpt-6-luna'),
                         help='OpenAI ChatGPT model')
     parser.add_argument('--system-message', default=os.environ.get('MATTERGPT_SYSTEM_MESSAGE',
                                                                     'You are ChatGPT, a large language model trained by OpenAI.'),
@@ -65,7 +65,7 @@ def parse_args():
 
     # Token and generation control
     parser.add_argument('--max-tokens', type=int, default=int(os.environ.get('MATTERGPT_MAX_TOKENS', 1000)),
-                        help='Maximum tokens for the generated text')
+                        help='Maximum tokens for the generated text (including reasoning tokens)')
     parser.add_argument('--temperature', type=float, default=float(os.environ.get('MATTERGPT_TEMPERATURE', 0.5)),
                         help='Temperature for randomness in output')
     parser.add_argument('--top-p', type=float, default=float(os.environ.get('MATTERGPT_TOP_P', 1.0)),
@@ -74,6 +74,8 @@ def parse_args():
                         help='Frequency penalty for repeated words')
     parser.add_argument('--presence-penalty', type=float, default=float(os.environ.get('MATTERGPT_PRESENCE_PENALTY', 0.0)),
                         help='Penalty for introducing new topics')
+    parser.add_argument('--reasoning-effort', default=os.environ.get('MATTERGPT_REASONING_EFFORT') or None,
+                        help='Reasoning effort for reasoning models, e.g. none, low, medium, high (default: model default)')
 
     # Thread history controls
     parser.add_argument('--max-thread-posts', type=int, default=int(os.environ.get('MATTERGPT_MAX_THREAD_POSTS', 0)),
@@ -133,6 +135,40 @@ def tokenize(text):
 
 def estimate_token_count(text):
     return len(tokenize(text))
+
+# ==========================
+# OpenAI request parameters
+# ==========================
+# Optional parameters that some models reject (newer reasoning models accept
+# only a subset of the sampling parameters). One that the configured model
+# rejects is remembered here and left out of all later requests.
+OPTIONAL_PARAMS = ('temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'reasoning_effort')
+unsupported_params = set()
+
+def build_completion_params(args, messages):
+    params = {
+        'model': args.gpt_model,
+        'messages': messages,
+        'max_completion_tokens': args.max_tokens,
+        'temperature': args.temperature,
+        'top_p': args.top_p,
+        'frequency_penalty': args.frequency_penalty,
+        'presence_penalty': args.presence_penalty,
+    }
+    if args.reasoning_effort:
+        params['reasoning_effort'] = args.reasoning_effort
+    return {k: v for k, v in params.items() if k not in unsupported_params}
+
+def rejected_optional_param(error):
+    """Return the optional parameter a BadRequestError complains about, if any."""
+    code = getattr(error, 'code', None)
+    param = getattr(error, 'param', None)
+    match = re.search(r"unsupported (?:parameter|value): '([\w.]+)'", str(error), re.IGNORECASE)
+    if code not in ('unsupported_parameter', 'unsupported_value') and not match:
+        return None
+    if param not in OPTIONAL_PARAMS and match:
+        param = match.group(1)
+    return param if param in OPTIONAL_PARAMS else None
 
 # ========================
 # Thread history retrieval
@@ -199,23 +235,20 @@ def create_app(args, mm_driver, mm_bot_id):
         if messages and args.additional_message:
             messages[-1]["content"] += "\n" + args.additional_message
 
-        # Send the request to OpenAI with retry on context_length_exceeded
+        # Send the request to OpenAI, retrying on context_length_exceeded
+        # and on optional parameters the model does not accept
         retry = True
         while retry:
             try:
                 client = OpenAI(api_key=args.openai_api_key)
-                response = client.chat.completions.create(
-                    model=args.gpt_model,
-                    messages=messages,
-                    max_tokens=args.max_tokens,
-                    temperature=args.temperature,
-                    top_p=args.top_p,
-                    frequency_penalty=args.frequency_penalty,
-                    presence_penalty=args.presence_penalty
-                )
+                response = client.chat.completions.create(**build_completion_params(args, messages))
                 retry = False  # success
             except openai.BadRequestError as e:
-                if "context_length_exceeded" in str(e).lower():
+                rejected = rejected_optional_param(e)
+                if rejected and rejected not in unsupported_params:
+                    logging.warning(f"Model {args.gpt_model} does not accept '{rejected}'. Retrying without it.")
+                    unsupported_params.add(rejected)
+                elif "context_length_exceeded" in str(e).lower():
                     logging.info("Context length exceeded. Trimming oldest message and retrying...")
                     if len(messages) > 2:
                         messages.pop(1)  # Remove oldest user/assistant message (after system message)
