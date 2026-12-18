@@ -54,10 +54,10 @@ You can use command-line options / environment variables, to change the followin
 | --logfile              | MATTERGPT_LOGFILE            | (stdout)                | Path to log file (created with, and tightened to, mode 0600)                                                         |
 | --loglevel             | MATTERGPT_LOGLEVEL           | INFO                    | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)                                                                |
 | --max-tokens           | MATTERGPT_MAX_TOKENS         | 1000                    | Maximum tokens for the generated text (including reasoning tokens)                                                   |
-| --temperature          | MATTERGPT_TEMPERATURE        | 0.5                     | Temperature for the generated text (higher values make the output more diverse, lower values make it more conservative) |
-| --top-p                | MATTERGPT_TOP_P              | 1.0                     | The value of top_p for the generated text (float between 0 and 1)                                                     |
-| --frequency-penalty    | MATTERGPT_FREQUENCY_PENALTY  | 0.0                     | The value of frequency_penalty for the generated text (float between -2 and 2)                                        |
-| --presence-penalty     | MATTERGPT_PRESENCE_PENALTY   | 0.0                     | The value of presence_penalty for the generated text (float between -2 and 2)                                         |
+| --temperature          | MATTERGPT_TEMPERATURE        | (model default)         | Temperature for the generated text (higher values make the output more diverse, lower values make it more conservative) |
+| --top-p                | MATTERGPT_TOP_P              | (model default)         | The value of top_p for the generated text (float between 0 and 1)                                                     |
+| --frequency-penalty    | MATTERGPT_FREQUENCY_PENALTY  | (model default)         | The value of frequency_penalty for the generated text (float between -2 and 2)                                        |
+| --presence-penalty     | MATTERGPT_PRESENCE_PENALTY   | (model default)         | The value of presence_penalty for the generated text (float between -2 and 2)                                         |
 | --reasoning-effort     | MATTERGPT_REASONING_EFFORT   | (model default)         | Reasoning effort for reasoning models (e.g. none, low, medium, high)                                                  |
 | --max-thread-posts     | MATTERGPT_MAX_THREAD_POSTS   | 0                       | Maximum number of posts to fetch in a thread (0 means unlimited)                                                      |
 | --max-thread-tokens    | MATTERGPT_MAX_THREAD_TOKENS  | 4096                    | Maximum tokens to include from the thread history                                                                    |

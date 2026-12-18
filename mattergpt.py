@@ -31,6 +31,11 @@ from openai import OpenAIError, APIError, RateLimitError, APITimeoutError, Inter
 # ========================
 # Argument parsing section
 # ========================
+def env_float(name):
+    """Float value of an environment variable, or None if it is unset or empty."""
+    value = os.environ.get(name)
+    return float(value) if value not in (None, '') else None
+
 def parse_args():
     parser = argparse.ArgumentParser(description="MatterGPT: ChatGPT-powered Mattermost bot")
 
@@ -64,15 +69,16 @@ def parse_args():
                         help='Additional user message to be appended')
 
     # Token and generation control
+    # (sampling parameters are sent only when set; otherwise the model default applies)
     parser.add_argument('--max-tokens', type=int, default=int(os.environ.get('MATTERGPT_MAX_TOKENS', 1000)),
                         help='Maximum tokens for the generated text (including reasoning tokens)')
-    parser.add_argument('--temperature', type=float, default=float(os.environ.get('MATTERGPT_TEMPERATURE', 0.5)),
+    parser.add_argument('--temperature', type=float, default=env_float('MATTERGPT_TEMPERATURE'),
                         help='Temperature for randomness in output')
-    parser.add_argument('--top-p', type=float, default=float(os.environ.get('MATTERGPT_TOP_P', 1.0)),
+    parser.add_argument('--top-p', type=float, default=env_float('MATTERGPT_TOP_P'),
                         help='Nucleus sampling value')
-    parser.add_argument('--frequency-penalty', type=float, default=float(os.environ.get('MATTERGPT_FREQUENCY_PENALTY', 0.0)),
+    parser.add_argument('--frequency-penalty', type=float, default=env_float('MATTERGPT_FREQUENCY_PENALTY'),
                         help='Frequency penalty for repeated words')
-    parser.add_argument('--presence-penalty', type=float, default=float(os.environ.get('MATTERGPT_PRESENCE_PENALTY', 0.0)),
+    parser.add_argument('--presence-penalty', type=float, default=env_float('MATTERGPT_PRESENCE_PENALTY'),
                         help='Penalty for introducing new topics')
     parser.add_argument('--reasoning-effort', default=os.environ.get('MATTERGPT_REASONING_EFFORT') or None,
                         help='Reasoning effort for reasoning models, e.g. none, low, medium, high (default: model default)')
@@ -139,9 +145,10 @@ def estimate_token_count(text):
 # ==========================
 # OpenAI request parameters
 # ==========================
-# Optional parameters that some models reject (newer reasoning models accept
-# only a subset of the sampling parameters). One that the configured model
-# rejects is remembered here and left out of all later requests.
+# Optional parameters are sent only when they are set. Some models reject them
+# even then (newer reasoning models accept only a subset of the sampling
+# parameters): one that the configured model rejects is remembered here and
+# left out of all later requests.
 OPTIONAL_PARAMS = ('temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'reasoning_effort')
 unsupported_params = set()
 
@@ -157,7 +164,7 @@ def build_completion_params(args, messages):
     }
     if args.reasoning_effort:
         params['reasoning_effort'] = args.reasoning_effort
-    return {k: v for k, v in params.items() if k not in unsupported_params}
+    return {k: v for k, v in params.items() if v is not None and k not in unsupported_params}
 
 def rejected_optional_param(error):
     """Return the optional parameter a BadRequestError complains about, if any."""
