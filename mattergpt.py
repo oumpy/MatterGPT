@@ -186,6 +186,27 @@ def rejected_optional_param(error):
         param = match.group(1)
     return param if param in OPTIONAL_PARAMS else None
 
+# ==========
+# Reply text
+# ==========
+def reply_text(content, finish_reason, args):
+    """Text to post for a completion, noting when it is cut off or empty.
+
+    The output limit covers reasoning tokens too, so a reasoning model can
+    reach it in the middle of the text or before writing any of it.
+    """
+    content = content or ''
+    if finish_reason == 'length':
+        logging.warning(f"Output limit of {args.max_tokens} tokens reached.")
+        if content.strip():
+            return content + f"\n\n(MatterGPT: the reply was cut off at the output limit of {args.max_tokens} tokens.)"
+        return (f"(MatterGPT: no reply, because the output limit of {args.max_tokens} tokens was used up "
+                "before any text was written. A higher MATTERGPT_MAX_TOKENS may help.)")
+    if not content.strip():
+        logging.warning(f"Empty reply from the model (finish reason: {finish_reason}).")
+        return f"(MatterGPT: the model returned no text; finish reason: {finish_reason}.)"
+    return content
+
 # ===============
 # Error reporting
 # ===============
@@ -295,7 +316,8 @@ def create_app(args, mm_driver, mm_bot_id):
                 else:
                     raise e
 
-        return response.choices[0].message.content
+        choice = response.choices[0]
+        return reply_text(choice.message.content, choice.finish_reason, args)
 
     @app.route('/webhook', methods=['POST'])
     def webhook():
