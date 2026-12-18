@@ -4,4 +4,3 @@ requests
 openai>=1.0.0
 mattermostautodriver
 gunicorn
-tokenizers

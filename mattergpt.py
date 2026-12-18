@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 
-# MatterGPT (mattergpt.py) version 1.2.4
-# Entirely written by ChatGPT (ChatGPT-4o based)
-# @2023-2025 AtamaokaC
+# MatterGPT (mattergpt.py) version 1.2.5
+# Originally written entirely by ChatGPT (ChatGPT-4o based)
+# Development continues with AI, including Claude
+# @2023-2026 AtamaokaC
 # Python Party of Osaka University Medical School, Japan
 # License: GNU General Public License v3
 
 import re
 import os
+import hmac
 import sys
+import time
 import subprocess
 import argparse
 import logging
@@ -105,9 +108,14 @@ def parse_args():
     parser.add_argument('--workers', type=int, default=int(os.environ.get('MATTERGPT_WORKERS', 1)),
                         help='Number of Gunicorn worker processes')
     parser.add_argument('--timeout', type=int, default=int(os.environ.get('MATTERGPT_TIMEOUT', 30)),
-                        help='Gunicorn timeout in seconds')
+                        help='Time limit for handling a request, in seconds (the Gunicorn worker timeout)')
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.outgoing_webhook_token:
+        # Without a token to compare with, every request would be accepted.
+        parser.error('the outgoing webhook token is required '
+                     '(--outgoing-webhook-token or MATTERGPT_OUTGOING_WEBHOOK_TOKEN)')
+    return args
 
 # ================
 # Logging utilities
@@ -137,7 +145,10 @@ def configure_logging(args):
 # Token count
 # ===========
 def tokenize(text):
-    return re.findall(r'\w+|\S', text)
+    # A rough estimate: each ASCII word counts as one token and every other
+    # character as one. Text written without spaces between words (Japanese,
+    # Chinese, ...) would otherwise count as one token per sentence.
+    return re.findall(r'\w+|\S', text, re.ASCII)
 
 def estimate_token_count(text):
     return len(tokenize(text))
@@ -177,13 +188,68 @@ def rejected_optional_param(error):
         param = match.group(1)
     return param if param in OPTIONAL_PARAMS else None
 
+# ========
+# Timeouts
+# ========
+MM_TIMEOUT = 30  # seconds, for one request to the Mattermost API
+
+def openai_time_budget(args):
+    """Seconds a webhook request may spend before OpenAI has answered.
+
+    It is the request time limit less a reserve for posting the reply, so
+    that a slow request ends in a notice in the thread rather than in the
+    worker being killed. A short limit keeps at least half of it.
+    """
+    return max(args.timeout - MM_TIMEOUT - 10, args.timeout / 2)
+
+# ==========
+# Reply text
+# ==========
+def reply_text(content, finish_reason, args):
+    """Text to post for a completion, noting when it is cut off or empty.
+
+    The output limit covers reasoning tokens too, so a reasoning model can
+    reach it in the middle of the text or before writing any of it.
+    """
+    content = content or ''
+    if finish_reason == 'length':
+        logging.warning(f"Output limit of {args.max_tokens} tokens reached.")
+        if content.strip():
+            return content + f"\n\n(MatterGPT: the reply was cut off at the output limit of {args.max_tokens} tokens.)"
+        return (f"(MatterGPT: no reply, because the output limit of {args.max_tokens} tokens was used up "
+                "before any text was written. A higher MATTERGPT_MAX_TOKENS may help.)")
+    if not content.strip():
+        logging.warning(f"Empty reply from the model (finish reason: {finish_reason}).")
+        return f"(MatterGPT: the model returned no text; finish reason: {finish_reason}.)"
+    return content
+
+# ===============
+# Error reporting
+# ===============
+def error_notice(error):
+    """Message for the thread when no reply could be produced.
+
+    It names the kind of error only: the error text can hold details that do
+    not belong in a channel, and the log has it anyway.
+    """
+    details = [type(error).__name__]
+    if isinstance(error, OpenAIError):
+        source = 'the request to OpenAI failed'
+        if getattr(error, 'status_code', None):
+            details.append(f'HTTP {error.status_code}')
+        if getattr(error, 'code', None):
+            details.append(str(error.code))
+    else:
+        source = 'an internal error occurred'
+    return f"(MatterGPT: no reply, because {source}: {', '.join(details)}. See the bot log for details.)"
+
 # ========================
 # Thread history retrieval
 # ========================
 def get_thread_history(post_id, max_posts, max_tokens, args):
     url = f"{args.mm_scheme}://{args.mm_url}:{args.mm_port}/api/v4/posts/{post_id}/thread"
     headers = {'Authorization': f'Bearer {args.bot_token}'}
-    resp = requests.get(url, headers=headers)
+    resp = requests.get(url, headers=headers, timeout=MM_TIMEOUT)
     resp.raise_for_status()
 
     posts = sorted(resp.json()["posts"].values(), key=lambda p: p["create_at"])
@@ -216,21 +282,22 @@ def create_app(args, mm_driver, mm_bot_id):
     app = Flask(__name__)
     app.config['ARGS'] = args
 
-    @app.route('/webhook', methods=['POST'])
-    def webhook():
-        """Handle incoming webhook events from Mattermost."""
-        logging.debug(f"Webhook received: {request.json}")
+    def post_message(channel_id, root_id, message):
+        post = {
+            'channel_id': channel_id,
+            'message': message,
+            'root_id': root_id,
+        }
+        if MM_TYPED_DRIVER:
+            mm_driver.posts.create_post(**post)
+        else:
+            mm_driver.posts.create_post(post)
 
-        data = request.json
-        if data.get("token") != args.outgoing_webhook_token:
-            return jsonify({'text': 'Invalid token'}), 403
-        if data.get("user_id") == mm_bot_id:
-            return jsonify({}), 200
+    def generate_reply(root_id, deadline):
+        """Ask OpenAI for a reply to the thread and return its text.
 
-        post_id = data["post_id"]
-        channel_id = data["channel_id"]
-        root_id = mm_driver.posts.get_post(post_id).get("root_id") or post_id
-
+        deadline is the time.monotonic() value by which OpenAI must have answered.
+        """
         additional_tokens = estimate_token_count(args.additional_message)
         thread = get_thread_history(root_id, args.max_thread_posts,
                                     args.max_thread_tokens - args.max_tokens - additional_tokens, args)
@@ -242,14 +309,20 @@ def create_app(args, mm_driver, mm_bot_id):
         if messages and args.additional_message:
             messages[-1]["content"] += "\n" + args.additional_message
 
-        # Send the request to OpenAI, retrying on context_length_exceeded
-        # and on optional parameters the model does not accept
-        retry = True
-        while retry:
+        # Send the request to OpenAI, retrying on context_length_exceeded,
+        # on optional parameters the model does not accept, and once on a
+        # connection or server error. The retries are done here rather than
+        # by the client, whose own retries could run past the deadline.
+        client = OpenAI(api_key=args.openai_api_key, max_retries=0)
+        transient_retries = 1
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("No time left for the OpenAI request.")
             try:
-                client = OpenAI(api_key=args.openai_api_key)
-                response = client.chat.completions.create(**build_completion_params(args, messages))
-                retry = False  # success
+                response = client.chat.completions.create(**build_completion_params(args, messages),
+                                                          timeout=remaining)
+                break
             except openai.BadRequestError as e:
                 rejected = rejected_optional_param(e)
                 if rejected and rejected not in unsupported_params:
@@ -267,17 +340,47 @@ def create_app(args, mm_driver, mm_bot_id):
                         raise e
                 else:
                     raise e
+            except openai.APITimeoutError:
+                raise
+            except (openai.APIConnectionError, openai.InternalServerError) as e:
+                if not transient_retries:
+                    raise
+                transient_retries -= 1
+                logging.warning(f"OpenAI request failed ({type(e).__name__}). Retrying once.")
+                time.sleep(1)
 
-        reply = response.choices[0].message.content
-        post = {
-            'channel_id': channel_id,
-            'message': reply,
-            'root_id': root_id,
-        }
-        if MM_TYPED_DRIVER:
-            mm_driver.posts.create_post(**post)
-        else:
-            mm_driver.posts.create_post(post)
+        choice = response.choices[0]
+        return reply_text(choice.message.content, choice.finish_reason, args)
+
+    @app.route('/webhook', methods=['POST'])
+    def webhook():
+        """Handle incoming webhook events from Mattermost."""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'text': 'Invalid request'}), 400
+        logging.debug(f"Webhook received: {data}")
+
+        token = str(data.get("token") or "")
+        if not hmac.compare_digest(token.encode(), args.outgoing_webhook_token.encode()):
+            return jsonify({'text': 'Invalid token'}), 403
+        if data.get("user_id") == mm_bot_id:
+            return jsonify({}), 200
+
+        post_id = data["post_id"]
+        channel_id = data["channel_id"]
+        root_id = post_id
+        deadline = time.monotonic() + openai_time_budget(args)
+        try:
+            root_id = mm_driver.posts.get_post(post_id).get("root_id") or post_id
+            post_message(channel_id, root_id, generate_reply(root_id, deadline))
+        except Exception as e:
+            # Tell the thread that no reply is coming. The error itself is
+            # logged by Flask when it is raised again below.
+            try:
+                post_message(channel_id, root_id, error_notice(e))
+            except Exception:
+                logging.warning("Could not post the error notice to Mattermost.")
+            raise
         return jsonify({}), 200
 
     return app

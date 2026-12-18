@@ -1,11 +1,11 @@
-# MatterGPT (version 1.2.4)
+# MatterGPT (version 1.2.5)
 
 MatterGPT is a ChatGPT-based chatbot that works with Mattermost, engaging users in natural conversations, answering questions, and providing information.
-The code (and also this README) for this project was developed entirely by ChatGPT.
+The code (and also this README) for this project was originally developed entirely by ChatGPT, and its development continues with AI, including Claude.
 
 ## Prerequisites
 
-1. Install [Python](https://www.python.org/downloads/) (version 3.6 or higher).
+1. Install [Python](https://www.python.org/downloads/) (version 3.10 or higher).
 2. Clone or download this repository.
 3. Run `pip install -r requirements.txt` to install the required packages.
 
@@ -15,7 +15,7 @@ The code (and also this README) for this project was developed entirely by ChatG
 
 ```
 MATTERGPT_OUTGOING_WEBHOOK_TOKEN=your_mattermost_outgoing_webhook_token
-MATTERGPT_MM_BOT_TOKEN=your_mattermost_bot_token
+MATTERGPT_BOT_TOKEN=your_mattermost_bot_token
 MATTERGPT_OPENAI_API_KEY=your_openai_api_key
 ```
 
@@ -45,12 +45,12 @@ You can use command-line options / environment variables, to change the followin
 | --mm-scheme            | MATTERGPT_MM_SCHEME          | https                  | Mattermost server scheme (http or https)                                                                             |
 | --webhook-host         | MATTERGPT_WEBHOOK_HOST       | 0.0.0.0                 | Webhook listening host                                                                                               |
 | --webhook-port         | MATTERGPT_WEBHOOK_PORT       | 5000                    | Webhook listening port                                                                                               |
-| --outgoing-webhook-token | MATTERGPT_OUTGOING_WEBHOOK_TOKEN | (blank)           | Mattermost outgoing-webhook Token                                                                                                  |
-| --mm-bot-token         | MATTERGPT_MM_BOT_TOKEN       | (blank)                 | Mattermost Bot-Token                                                                                                  |
+| --outgoing-webhook-token | MATTERGPT_OUTGOING_WEBHOOK_TOKEN | (required)        | Mattermost outgoing-webhook Token (the bot does not start without it)                                                |
+| --bot-token            | MATTERGPT_BOT_TOKEN          | (blank)                 | Mattermost Bot-Token                                                                                                  |
 | --openai-api-key       | MATTERGPT_OPENAI_API_KEY     | (blank)                 | OpenAI API Key                                                                             |
 | --gpt-model            | MATTERGPT_GPT_MODEL          | gpt-6-luna              | OpenAI ChatGPT model                                                                                                 |
 | --system-message       | MATTERGPT_SYSTEM_MESSAGE     | (Default system message)| The system message to include at the beginning of the conversation                                                   |
-| --additional-message   | MATTERGPT_ADDITIONAL_MESSAGE |                         | An additional message to include at the beginning of the conversation                                                 |
+| --additional-message   | MATTERGPT_ADDITIONAL_MESSAGE |                         | An additional message appended to the latest message of the conversation                                             |
 | --logfile              | MATTERGPT_LOGFILE            | (stdout)                | Path to log file (created with, and tightened to, mode 0600)                                                         |
 | --loglevel             | MATTERGPT_LOGLEVEL           | INFO                    | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)                                                                |
 | --max-tokens           | MATTERGPT_MAX_TOKENS         | 1000                    | Maximum tokens for the generated text (including reasoning tokens)                                                   |
@@ -65,7 +65,7 @@ You can use command-line options / environment variables, to change the followin
 | --flush-logs           | MATTERGPT_FLUSH_LOGS         | false                   | Enable immediate flushing of logs                                                                                    |
 | --gunicorn-path        | MATTERGPT_GUNICORN_PATH      | (Not provided)          | Path to Gunicorn executable (if not provided, Flask built-in server will be used)                                    |
 | --workers              | MATTERGPT_WORKERS            | 1                       | Number of Gunicorn worker processes (only applicable if using Gunicorn)                                               |
-| --timeout              | MATTERGPT_TIMEOUT            | 30                      | Gunicorn timeout value in seconds (only applicable if using Gunicorn)                                                 |
+| --timeout              | MATTERGPT_TIMEOUT            | 30                      | Time limit for handling a request, in seconds: the Gunicorn worker timeout, which also bounds the wait for OpenAI     |
 
 ## systemd Unit File Template
 
@@ -78,7 +78,7 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 
 ## Copyright & License
 
-- @2023-2025 AtamaokaC  
+- @2023-2026 AtamaokaC  
   Python Party of Osaka University Medical School, Japan
 - License: GNU General Public License v3
 
